@@ -23,7 +23,8 @@
     const request = /\b(?:play|put on|listen to|suggest (?:a |some )?(?:track|music|song)|(?:want|need|would like|i'd like) (?:some |a |to hear |something )?(?:\w+ ){0,2}(?:music|song|track|piano|guitar|ambient|acoustic))\b/.test(t);
     const study = /\b(?:study|studying|schoolwork|homework|revise|revising|exam prep|assignment|coursework|revision)\b/.test(t);
     const motivate = /\b(?:motivat(?:ional|ing) (?:songs?|music|tracks?|playlist|beats?)|(?:need|want|give me|looking for|play) (?:a |some |more )?(?:motivation|motivational|a boost|an energy boost)|motivate me|pump me up|help me get started|need a boost)\b/.test(t);
-    const focus = /\b(?:help me (?:study|focus|concentrate)|(?:need|want|trying|time|have) to (?:study|concentrate|focus|revise)|(?:study|focus) (?:music|songs?|beats?|playlist)|music (?:for|to) (?:studying|study|focus)|(?:doing|finishing) my homework)\b/.test(t);
+    const focus = /\b(?:help me (?:study|focus|concentrate)|(?:need|want|trying|time|have) to (?:study|concentrate|focus|revise)|(?:study|focus) (?:music|songs?|beats?|playlist)|music (?:for|to) (?:studying|study|focus)|(?:doing|finishing) my homework)\b/.test(t)
+      || (study && Readiness.detect(text)==='ready');
     const instrumental = /\b(?:instrumentals?|lyric[- ]?free|(?:without|no|avoid) (?:any )?(?:words|lyrics|vocals|singing)|no singing|music without words)\b/.test(t);
     return {optOut,talking,request:request||motivate||focus||instrumental,study,motivate,focus,instrumental};
   }
@@ -101,5 +102,14 @@
     return {winner:first.track.title,runner:second.track.title,margin:first.score-second.score,
       factor,advantage:delta[factor],delta};
   }
-  globalThis.Policy = {decide, intent, contrast};
+  // A new goal has its own evidence. Do not carry over a title request,
+  // inferred emotion or semantic matches from the motivational check-in.
+  function studyFocus(room, feedback, catalog) {
+    const input={text:'study music',goal:'focus',room,feedback:{...feedback},
+      evidence:{emotion:'neutral',confidence:0},auto:false};
+    const d=decide(input,catalog);
+    const target=d.ranked[0].track;
+    return {input,d,target};
+  }
+  globalThis.Policy = {decide, intent, contrast, studyFocus};
 })();

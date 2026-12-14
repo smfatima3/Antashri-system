@@ -108,6 +108,16 @@ p:empty{display:none}
 .transport{border-bottom:1px solid var(--edge)}
 .volume{gap:6px}
 #volume{width:100px}
+#study{margin:18px 0;padding:16px 18px;border-radius:16px;background:linear-gradient(110deg,#d8f7ee,#eaf1ff)}
+.stages{gap:12px;font-size:13px;font-weight:650;color:var(--teal)}
+#mix{appearance:none;width:0;flex:1;height:6px;border:none;border-radius:5px;overflow:hidden;background:#bbdbe1;accent-color:var(--teal)}
+#mix::-webkit-progress-bar{background:#bbdbe1}
+#mix::-webkit-progress-value{background:linear-gradient(90deg,#087773,#3956aa)}
+#mix::-moz-progress-bar{background:var(--teal)}
+#studyHint{font-size:14px;line-height:1.5;margin:10px 0;color:#294865}
+#ready{font-size:14px;padding:10px 18px}
+#keep{min-height:36px;text-align:left}
+.mixing :is(#decision,#youtube,#math,#explain,#options,#rate,#feedback){display:none}
 #decision{margin:24px 0 18px}
 #decision h3{font-size:22px;margin-bottom:10px}
 #decision p,.steps p,.list p{color:var(--muted);line-height:1.65}
@@ -128,6 +138,8 @@ p:empty{display:none}
 .foot{border-top:1px solid var(--edge);margin-top:24px}
 .rate{margin-bottom:0;padding-bottom:0}
 .rate .chips{margin:0}
+#decision + .rate{padding-top:0}
+#feedback:not(:empty),#decision + .rate:not([hidden]) + #feedback{margin-bottom:18px}
 details{font-size:13px;margin-bottom:14px;color:var(--muted)}
 summary{font-weight:600;color:var(--teal);cursor:pointer}
 #scores{margin:10px 0;overflow:auto}

@@ -15,6 +15,7 @@ const outcomes={
   ease:['How do you feel?','More at ease','Less at ease']
 };
 let listeningGoal='ease';
+let studyBoost=false, transition=null, returning=null, external=false;
 const local = ['127.0.0.1','localhost'].includes(location.hostname);
 const icon = mode => '<svg aria-hidden="true"><use href="#'+mode+'"/></svg>';
 const capitalize = s => s.slice(0,1).toUpperCase()+s.slice(1);
@@ -28,7 +29,7 @@ for(let i=0;i<25;i++){
 }
 function streamUI(){
   const playing=Boolean(current);
-  $('playState').textContent=playing?'Now playing':quiet?'Quiet mode':'Ready to preview';
+  $('playState').textContent=transition?'Fading into focus':playing?'Now playing':quiet?'Quiet mode':'Ready to preview';
   $('listenBtn').innerHTML=icon(playing?'stop':'play');
   $('preview').querySelector('.circle').innerHTML=icon(playing?'stop':'play');
   $('prevLabel').textContent=playing?'Now playing':quiet?'Leave quiet mode':'Listen to a sample';
@@ -41,15 +42,39 @@ function streamUI(){
   $('tempo').textContent=selected.bpm?(selected.id==='local'?'≈ ':'')+selected.bpm+' BPM':'Free pulse';
   $('instruments').textContent=selected.description;
   $('art').dataset.track=selected.id;
+  studyUI();
+  $('compare').onchange?.();
+}
+function voice(track){
+  const gain=audio.createGain();
+  gain.gain.value=0;
+  gain.connect(master);
+  try{
+    const handle=track.play?track.play(gain):Music.play(audio,gain,track.id);
+    return {gain,handle,track};
+  }catch(error){gain.disconnect();throw error}
+}
+function dispose(source){
+  source.handle.stop();
+  source.gain.disconnect();
+}
+function releaseVoice(source,fade){
+  StudyFade.release(audio,source.gain,fade);
+  setTimeout(()=>dispose(source),fade*1000+80);
 }
 function stop(fade=.12){
-  const old=current;
-  if(old){
-    old.gain.gain.cancelScheduledValues(audio.currentTime);
-    old.gain.gain.setTargetAtTime(0,audio.currentTime,fade/4);
-    setTimeout(()=>{old.handle.stop();old.gain.disconnect()},fade*1000+80);
+  if(returning){
+    clearTimeout(returning.timer);
+    releaseVoice(returning.source,fade);
+    returning=null;
   }
+  if(transition){
+    releaseVoice(transition.next,fade);
+    clearTransition();
+  }
+  if(current)releaseVoice(current,fade);
   current=null;
+  if(studyBoost)$('rate').hidden=true;
   clearTimeout(timer);
   streamUI();
 }
@@ -74,25 +99,31 @@ async function start(){
       $('why').textContent='You can return to quiet at any time.';
       $('result').textContent='Manual preview';
     }
-    const gain=audio.createGain();
-    gain.gain.value=0;
-    gain.connect(master);
-    const handle=selected.play?selected.play(gain):Music.play(audio,gain,selected.id);
-    gain.gain.linearRampToValueAtTime(1,audio.currentTime+.7);
-    current={gain,handle};
-    const [question,positive,negative]=outcomes[listeningGoal];
-    $('rateQuestion').textContent=question;
-    $('rate').querySelector('[data-fb="1"]').textContent=positive;
-    $('rate').querySelector('[data-fb="-1"]').textContent=negative;
-    $('rate').querySelector('[data-fb="0"]').textContent=listeningGoal==='match'?'Unsure':'Same';
-    lastStart=performance.now();
-    $('rate').hidden=false;
-    $('feedback').textContent='';
-    voted=false;
-    $('rate').querySelectorAll('button').forEach(b=>b.disabled=false);
-    streamUI();
-    timer=setTimeout(()=>stop(1.2),180000);
+    current=voice(selected);
+    current.study=studyBoost;
+    current.gain.gain.linearRampToValueAtTime(1,audio.currentTime+.7);
+    external=false;
+    if(studyBoost)$('gate').textContent='';
+    beginPreview();
   }catch(e){$('error').textContent='Audio could not start. Try pressing play in a current browser.';stop()}
+}
+function beginPreview(){
+  ratingLabels();
+  lastStart=performance.now();
+  $('rate').hidden=false;
+  $('feedback').textContent='';
+  voted=false;
+  $('rate').querySelectorAll('button').forEach(b=>b.disabled=false);
+  streamUI();
+  clearTimeout(timer);
+  timer=setTimeout(()=>stop(1.2),180000);
+}
+function ratingLabels(){
+  const [question,positive,negative]=outcomes[listeningGoal];
+  $('rateQuestion').textContent=question;
+  $('rate').querySelector('[data-fb="1"]').textContent=canFade()?'Ready → Focus':positive;
+  $('rate').querySelector('[data-fb="-1"]').textContent=negative;
+  $('rate').querySelector('[data-fb="0"]').textContent=listeningGoal==='match'?'Unsure':'Same';
 }
 function toggle(){
   if(recording)return;
@@ -107,8 +138,135 @@ function describe(title,why,gate=''){
   $('why').textContent=why;
   $('gate').textContent=gate;
 }
+function focusPlan(){
+  return Policy.studyFocus($('room').value,feedback,Music.tracks);
+}
+function canFade(plan){
+  if(!studyBoost || !current?.study || current.track.id==='local')return false;
+  const {target}=plan || focusPlan();
+  return current.track.bpm>target.bpm && current.track.energy>target.energy;
+}
+function studyUI(){
+  const show=studyBoost && !quiet && (!current || canFade());
+  $('study').hidden=!show;
+  $('study').closest('.player').classList.toggle('mixing',!!transition);
+  if(!show)return;
+  $('mix').value=0;
+  $('playerCaption').textContent=transition?'Changing tracks':current?'Study session':'Suggested for you';
+  $('keep').hidden=!transition;
+  $('ready').hidden=!!transition;
+  if(transition){
+    $('keep').textContent='Keep '+selected.title;
+    $('studyHint').textContent=transition.signal+' Fading from '+selected.title+' to '+
+      transition.target.title+' over '+StudyFade.seconds+' seconds. '+transition.purpose;
+    return;
+  }
+  $('ready').textContent=current?'I’m ready to focus':'Show focus picks';
+  const cue=$('room').value==='shared' || $('mood').value?'tap below':'tap below or submit “I feel motivated now”';
+  $('studyHint').textContent=current?
+    'When you’re ready, '+cue+' to fade into '+focusPlan().target.title+' over '+StudyFade.seconds+' seconds.':
+    external?'Pause YouTube in its tab before starting a new track. You can switch to focus suggestions here.':
+    'Press play to start. You decide when to fade into focus music.';
+}
+function clearTransition(){
+  clearInterval(transition.tick);
+  transition=null;
+  $('error').textContent='';
+  $('study').closest('.player').classList.remove('mixing');
+}
+function keepTrack(){
+  if(transition){
+    const {next}=transition;
+    StudyFade.crossfade(audio,next.gain,current.gain,.65);
+    returning={source:next,timer:setTimeout(()=>{dispose(next);returning=null},750)};
+    clearTransition();
+    streamUI();
+    $('ready').focus({preventScroll:true});
+    timer=setTimeout(()=>stop(1.2),Math.max(1,180000-(performance.now()-lastStart)));
+  }
+  $('studyHint').textContent='Keeping '+selected.title+'. Choose focus whenever you’re ready.';
+}
+function finishFocus(plan){
+  const {target,input,d,signal,purpose,next,typed}=plan;
+  const previous=selected, youtube=external;
+  if(next){
+    clearTransition();
+    dispose(current);
+    current=next;
+    if(plan.rated)feedback[previous.id]=1;
+  }
+  discardResults();
+  selected=target;
+  listeningGoal='focus';
+  $('goal').value='focus';
+  $('mood').value='';
+  if(typed)turn++;
+  $('history').textContent=turn+' check-in'+(turn===1?'':'s')+' · focus';
+  // Readiness describes a goal. It does not confirm the last inferred mood.
+  previousTurn='';
+  historyLabels=[];
+  $('playerCaption').textContent=next?'Focus session':'Suggested for focus';
+  const change=next?'I faded from '+previous.title+' ('+previous.bpm+' BPM) to ':'Try ';
+  const energy='The focus target is '+Math.round(d.target.energy*100)+'/100 for energy. '+
+    target.title+' scores '+Math.round(target.energy*100)+'/100'+
+    (next?', down from '+Math.round(previous.energy*100)+'/100.':'.');
+  describe(next?'From motivation to focus':'Music for focus',
+    signal+' '+change+target.title+' ('+target.bpm+' BPM). '+purpose,
+    youtube?'Pause the previous song in YouTube before playing a new one.':next?
+    energy:'Press play when you’re ready.');
+  showYoutube(d);
+  explain(input,d,Music.tracks,signal);
+  options(d,signal);
+  $('decision').after($('rate'),$('feedback'));
+  if(next)beginPreview();
+  else streamUI();
+}
+function toFocus(signal,{typed=false,rated=false}={}){
+  if(!studyBoost || transition || recording || quiet || $('find').disabled)return;
+  const plan=focusPlan();
+  if(current && !canFade(plan))return;
+  latest++;
+  $('auto').checked=false;
+  const {target}=plan;
+  plan.signal=signal;
+  plan.typed=typed;
+  plan.rated=rated;
+  plan.purpose=current?'I chose a slower instrumental so the music can stay in the background while you study.':
+    'For studying, I looked for a lower-energy instrumental that can stay in the background.';
+  if(!current)return finishFocus(plan);
+  try{
+    if(returning && returning.source.track===target){
+      clearTimeout(returning.timer);
+      plan.next=returning.source;
+      returning=null;
+    }else plan.next=voice(target);
+    plan.start=audio.currentTime;
+    StudyFade.crossfade(audio,current.gain,plan.next.gain);
+  }catch{
+    if(plan.next)dispose(plan.next);
+    $('studyHint').textContent='Couldn’t start the focus track. Try again or choose another piece.';
+    return;
+  }
+  clearTimeout(timer);
+  transition=plan;
+  streamUI();
+  $('keep').focus({preventScroll:true});
+  plan.tick=setInterval(()=>{
+    if(transition!==plan)return;
+    // Follow the audio clock, including any pauses imposed by the browser.
+    const progress=(audio.currentTime-plan.start)/StudyFade.seconds;
+    $('mix').value=Math.min(1,progress);
+    if(progress>=1)finishFocus(plan);
+  },100);
+}
+$('ready').onclick=()=>toFocus(current?'You said you’re ready to focus.':'You asked for focus suggestions.');
+$('keep').onclick=keepTrack;
 function discardResults(){
   listeningGoal='ease';
+  studyBoost=false;
+  external=false;
+  $('study').hidden=true;
+  $('options').after($('rate'),$('feedback'));
   $('explain').hidden=true;
   $('explain').open=false;
   $('compare').onchange=null;
@@ -184,9 +342,13 @@ for(const b of document.querySelectorAll('[data-sample]')){
 }
 $('rate').onclick=e=>{
   const button=e.target.closest('[data-fb]');
-  if(!button || voted)return;
-  voted=true;
+  if(!button || voted || transition)return;
   const vote=Number(button.dataset.fb);
+  if(vote>0 && canFade()){
+    toFocus('You marked yourself ready to focus.',{rated:true});
+    return;
+  }
+  voted=true;
   feedback[selected.id]=vote;
   if(vote<0){$('auto').checked=false;stop()}
   $('feedback').textContent=vote===0?'No preference applied.':vote<0?
@@ -217,6 +379,7 @@ function showYoutube(d){
     a.onclick=()=>{
       latest++;
       if(recording)recording.cancel();
+      external=true;
       stop();
       $('auto').checked=false;
       $('gate').textContent='Local playback is off. Use the YouTube tab to control that song.';
@@ -225,7 +388,7 @@ function showYoutube(d){
   }
   $('youtube').hidden=false;
 }
-function explain(input,d){
+function explain(input,d,catalog=tracks,signal=''){
   // Reuse the original evidence and ratings. A preview never triggers sound,
   // calls a model, or adds a check-in.
   const factors={energy:'energy fit',brightness:'brightness fit',setting:'setting fit',
@@ -233,7 +396,7 @@ function explain(input,d){
   const c=Policy.contrast(d);
   if(!c)return;
   $('explain').hidden=false;
-  const evidence=d.clear?d.why:'The request gives a goal without a clear mood.';
+  const evidence=signal || (d.clear?d.why:'The request gives a goal without a clear mood.');
   const goalSource=input.goal==='auto'?'Suggested goal':'Your goal';
   $('evidence').textContent=evidence+' '+goalSource+' · '+goals[d.goal]+'.';
   $('winner').textContent=c.margin<.000001 ?
@@ -246,23 +409,30 @@ function explain(input,d){
   }
   compare.value=d.goal==='motivate'?'focus':d.goal==='focus'?'motivate':d.goal==='ease'?'lift':'ease';
   compare.onchange=()=>{
-    const other=Policy.decide({...input,goal:compare.value,auto:false},tracks);
+    const fade=compare.value==='focus' && canFade();
+    const other=fade?focusPlan().d:Policy.decide({...input,goal:compare.value,auto:false},catalog);
+    $('applyGoal').firstChild.textContent=fade?'Fade into focus ':'Use this goal ';
     const next=other.ranked[0].track;
     const change=next.id===d.ranked[0].track.id ? next.title+' would still rank first.' :
       next.title+' would replace '+c.winner+' as the top local pick.';
     const energy=x=>Math.round(x.target.energy*100);
     $('difference').textContent=change+' Target energy on a 0–100 scale would '+
-      (energy(d)===energy(other)?'stay at '+energy(d):'move from '+energy(d)+' to '+energy(other))+'.';
+      (energy(d)===energy(other)?'stay at '+energy(d):'move from '+energy(d)+' to '+energy(other))+'.'+
+      (fade?' The fade ranks built-in music for a new study goal, leaving earlier song requests behind.':'');
   };
   compare.onchange();
   $('applyGoal').onclick=()=>{
-    if(recording || $('find').disabled)return;
+    if(recording || transition || $('find').disabled)return;
+    if(compare.value==='focus' && canFade()){
+      toFocus('You changed your listening goal to focus.');
+      return;
+    }
     $('goal').value=compare.value;
     $('auto').checked=false;
     $('checkin').requestSubmit();
   };
 }
-function options(d){
+function options(d,signal=''){
   $('math').hidden=false;
   for(const candidate of d.ranked){
     const p=document.createElement('p');
@@ -278,7 +448,7 @@ function options(d){
     b.classList.toggle('chosen',track.id===selected.id);
     b.setAttribute('aria-pressed',String(track.id===selected.id));
     b.onclick=()=>{
-      if(recording)return;
+      if(recording || transition)return;
       latest++;
       if(selected!==track){
         stop();selected=track;streamUI();$('rate').hidden=true;$('feedback').textContent='';
@@ -288,7 +458,7 @@ function options(d){
         other.setAttribute('aria-pressed',String(other===b));
       }
       $('playerCaption').textContent=track===d.ranked[0].track?'Suggested for you':'Your selection';
-      describe(capitalize(d.state)+' cue',d.why+' '+(track===d.ranked[0].track?d.reason:
+      describe(signal?'Music for focus':capitalize(d.state)+' cue',(signal||d.why)+' '+(track===d.ranked[0].track?d.reason:
         'You chose an alternative. The ranking below shows how it compared.'),current?'Playing.':'Press play when you’re ready.');
     };
     $('options').append(b);
@@ -311,9 +481,34 @@ $('checkin').onsubmit=async e=>{
   if(!text && !correction){$('error').textContent='Add a few words or choose a current feeling.';return}
   const version=++latest;
   const flags=Policy.intent(text);
+  const signal=Readiness.detect(text);
+  if(studyBoost && current && signal==='wait'){
+    keepTrack();
+    return;
+  }
   if(flags.optOut || flags.talking){
     silence(flags.optOut?'You asked for quiet. The music has stopped.':'This sounds like a time to keep the room quiet.');
     $('history').textContent='Listening paused';return;
+  }
+  if(transition){
+    $('error').textContent='A transition is in progress. Let it finish, keep the first track or stop playback.';
+    return;
+  }
+  if(goal==='focus' && key===previousTurn && canFade()){
+    toFocus('You changed your listening goal to focus.');
+    return;
+  }
+  if(studyBoost && signal==='ready' && (!current || canFade()) &&
+      ['auto','motivate','focus'].includes(goal)){
+    if(correction){
+      $('studyHint').textContent='You selected a current feeling. Choose focus below to confirm the change.';
+    }else if(current && room==='shared'){
+      $('studyHint').textContent='You’re in a shared space. Choose focus below if a change suits everyone.';
+    }else{
+      toFocus('You said you’re ready to study.',{typed:true});
+    }
+    if(matchMedia('(max-width:820px)').matches)$('art').scrollIntoView({block:'start'});
+    return;
   }
   if(auto)enableSound().catch(()=>{});
   let evidence=Detector.detect(text), semantic={};
@@ -341,6 +536,10 @@ $('checkin').onsubmit=async e=>{
     turn++;
   }
   $('history').textContent=turn+' check-in'+(turn===1?'':'s')+' · '+(d.stable && !duplicate?'steady':d.clear?d.state:'unsure');
+  if(d.action==='hold' && canFade()){
+    $('studyHint').textContent='Keeping '+selected.title+'. Use the button below when you’re ready to focus.';
+    return;
+  }
   discardResults();
   if(d.action==='hold'){
     describe('A little more context?',d.why,d.reason);
@@ -351,9 +550,9 @@ $('checkin').onsubmit=async e=>{
   // Keep the current piece playing until the listener explicitly switches.
   const keepPlaying=Boolean(current);
   if(!keepPlaying) selected=d.ranked[0].track;
-  streamUI();
   $('playerCaption').textContent=keepPlaying?'Now playing':'Suggested for you';
-  const studyBoost=d.goal==='motivate' && d.study;
+  studyBoost=d.goal==='motivate' && d.study;
+  streamUI();
   describe(studyBoost?'A boost to start studying':correction?'You chose '+correction:d.clear?'Possible mood · '+d.state:'Music request',
     (d.clear && !correction?(studyBoost && d.state==='demotivated'?'Getting started sounds difficult. ':d.why+' '):'')+
     (keepPlaying?'Suggested next: '+d.ranked[0].track.title+'. ':'')+d.reason,quiet?'Automatic play is off. Press play to leave quiet mode.':
@@ -363,7 +562,10 @@ $('checkin').onsubmit=async e=>{
   showYoutube(d);
   explain(input,d);
   options(d);
-  if(keepPlaying)$('rate').hidden=false;
+  if(keepPlaying){
+    ratingLabels();
+    $('rate').hidden=false;
+  }
   if(matchMedia('(max-width:820px)').matches)$('art').scrollIntoView({block:'start'});
   if(d.action==='play')await start();
 };

@@ -3,8 +3,33 @@ const assert=require('node:assert/strict');
 require('../docs/detector.js');
 require('../docs/music.js');
 require('../docs/youtube.js');
+require('../docs/readiness.js');
 require('../docs/policy.js');
 const run=(text,overrides={})=>Policy.decide({text,evidence:Detector.detect(text),...overrides},Music.tracks);
+test('ready-to-study check-ins can request focus without a previous track',()=>{
+  for(const phrase of ['I feel motivated to study','I am ready to study','I’ve started studying']){
+    const d=run(phrase);
+    assert.equal(d.goal,'focus');
+    assert.equal(d.action,'offer');
+    assert.equal(d.ranked[0].track.title,'First Light');
+  }
+  assert.equal(run('I am ready to study. No music please.').action,'quiet');
+});
+test('the new focus ranking keeps the room and ratings, leaving earlier requests behind',()=>{
+  const previous=run('Play Golden Mile while I study, I feel demotivated');
+  const {input,d,target}=Policy.studyFocus('quiet',{},Music.tracks);
+  assert.equal(previous.ranked[0].track.title,'Golden Mile');
+  assert.equal(target.title,'First Light');
+  assert.equal(d.target.energy,.24);
+  assert.ok(target.bpm<previous.ranked[0].track.bpm);
+  assert.ok(target.energy<previous.ranked[0].track.energy);
+  assert.equal(input.auto,false);
+  assert.ok(d.ranked.every(c=>!c.parts.context && !c.parts.request));
+  const reranked=Policy.studyFocus('shared',{drift:-1,window:1},Music.tracks);
+  assert.equal(reranked.d.room,'shared');
+  assert.equal(reranked.target.title,'Rain on Glass');
+  assert.ok(YoutubePicks.suggestions(d).every(p=>p.instrumental));
+});
 test('low drive plus studying offers a motivational start and a focus alternative',()=>{
   for(const phrase of [
     "I feel demotivated. I want to study but I'm feeling dull.",

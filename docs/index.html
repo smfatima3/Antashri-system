@@ -10,13 +10,15 @@
 <meta property="og:image" content="https://smfatima3.github.io/Antashri-system/night.png">
 <link rel="icon" href="mark.svg">
 <link rel="preload" as="image" href="night.png">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script defer src="music.js"></script>
 <script defer src="library.js"></script>
 <script defer src="detector.js?v=2"></script>
-<script defer src="policy.js?v=2"></script>
+<script defer src="readiness.js"></script>
+<script defer src="policy.js?v=3"></script>
 <script defer src="youtube.js?v=2"></script>
-<script defer src="app.js?v=2"></script>
+<script defer src="fade.js"></script>
+<script defer src="app.js?v=3"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -87,6 +89,12 @@
           </div>
           <div class="body">
             <div class="row transport"><span id="playState" role="status">Ready to preview</span><label class="volume"><svg><use href="#sound"/></svg><input id="volume" type="range" min="0" max="100" value="32" aria-label="Music volume"></label></div>
+            <div id="study" aria-label="Study session" role="group" hidden>
+              <div class="row stages"><span>Motivation</span><progress id="mix" max="1" value="0" aria-label="Transition to focus"></progress><span>Focus</span></div>
+              <p id="studyHint" role="status"></p>
+              <button type="button" id="ready" class="btn ink">I’m ready to focus</button>
+              <button type="button" id="keep" class="clean" hidden>Keep the first track</button>
+            </div>
             <div id="decision" aria-live="polite">
               <h3 id="result">Your listening session</h3>
               <p id="why">Try an example or write a few words. You can correct the feeling, choose a goal and decide when to play.</p><p id="gate"></p>
@@ -121,7 +129,7 @@
     <div class="steps">
       <article><span>01</span><h3>Read the cues</h3><p>Words like “I miss home” suggest a feeling. You can change that reading. The browser uses English phrase rules. The local app can add Whisper dictation and a language model.</p></article>
       <article><span>02</span><h3>Consider the room</h3><p>Choose your surroundings or sample the microphone level for three seconds. A shared space requires manual play. A request for quiet stops the music.</p></article>
-      <article><span>03</span><h3>Choose a response</h3><p>Low motivation before studying can call for an upbeat start. Try a local instrumental, open a song on YouTube or choose silence. YouTube links only open when you select them.</p></article>
+      <article><span>03</span><h3>Follow your lead</h3><p>Try Study motivation and play the upbeat track. Choose “I’m ready to focus” when you’ve started. ANTASHri fades into a slower instrumental and explains the change. You control songs opened on YouTube separately.</p></article>
     </div>
     <a class="textlink" href="https://github.com/smfatima3/Antashri-system#run-locally">Run the local version <svg><use href="#out"/></svg></a>
   </div></section>
@@ -143,7 +151,7 @@
         <a href="https://pubmed.ncbi.nlm.nih.gov/28069444/">Trost et al. on rhythm and emotion ↗</a></article>
       <article><h3>When can a sad song bring comfort?</h3><p>We’ll ask what emotion the music expresses and what the listener actually feels. Comparing familiar and unfamiliar pieces can help us explore how personal memories and surroundings shape that difference.</p>
         <a href="https://pubmed.ncbi.nlm.nih.gov/24381565/">Schubert on expressed and felt emotion ↗</a></article>
-      <article><h3>Is starting different from staying focused?</h3><p>In a study with consenting listeners, we’ll compare a motivational song followed by instrumental music, the song alone, instrumentals alone and silence. We’ll measure time to begin, reading comprehension and changes in motivation separately.</p>
+      <article><h3>When should the music change?</h3><p>We’ll compare a listener-triggered fade with an immediate switch, a single track and silence. We’ll ask whether the explanation matched the listener’s intent, then measure time to begin, reading comprehension and self-reported focus separately.</p>
         <a href="https://pubmed.ncbi.nlm.nih.gov/37152835/">Souza and Barbosa on lyrics and attention ↗</a></article>
     </div>
   </div></section>
