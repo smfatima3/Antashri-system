@@ -1,0 +1,368 @@
+/* Per-tab session. No analytics, persistent storage, cross-tab state or remote APIs. */
+'use strict';
+const $ = id => document.getElementById(id);
+const tracks = [...Music.tracks];
+let importVersion=0;
+let audio, master, current, selected=tracks[0], historyLabels=[], feedback={}, turn=0;
+let lastStart=-Infinity, quiet=false, latest=0, capabilities=null, recording=null;
+let timer=null, previousTurn='', voted=false;
+const local = ['127.0.0.1','localhost'].includes(location.hostname);
+const icon = mode => '<svg aria-hidden="true"><use href="#'+mode+'"/></svg>';
+const capitalize = s => s.slice(0,1).toUpperCase()+s.slice(1);
+$('menu').onclick=()=> $('menu').setAttribute('aria-expanded',String($('links').classList.toggle('open')));
+$('links').onclick=()=>{$('links').classList.remove('open');$('menu').setAttribute('aria-expanded','false')};
+for(let i=0;i<25;i++){
+  const bar=document.createElement('i');
+  bar.style.height=(4+Math.pow(Math.sin(i*.45),2)*20+Math.sin(i*2.5)*6+5)+'px';
+  bar.style.animationDelay=(-i*.13)+'s';
+  $('wave').append(bar);
+}
+function streamUI(){
+  const playing=Boolean(current);
+  $('playState').textContent=playing?'Now playing':quiet?'Quiet mode':'Ready to preview';
+  $('listenBtn').innerHTML=icon(playing?'stop':'play');
+  $('preview').querySelector('.circle').innerHTML=icon(playing?'stop':'play');
+  $('prevLabel').textContent=playing?'Now playing':quiet?'Leave quiet mode':'Listen to a sample';
+  $('prevTitle').textContent=selected.title;
+  $('preview').classList.toggle('playing',playing);
+  for(const id of ['preview','listenBtn']){
+    $(id).setAttribute('aria-label',(playing?'Stop ':quiet?'Leave quiet mode and play ':'Play ')+selected.title);
+  }
+  $('title').textContent=selected.title;
+  $('tempo').textContent=selected.bpm?(selected.id==='local'?'≈ ':'')+selected.bpm+' BPM':'Free pulse';
+  $('instruments').textContent=selected.description;
+  $('art').dataset.track=selected.id;
+}
+function stop(fade=.12){
+  const old=current;
+  if(old){
+    old.gain.gain.cancelScheduledValues(audio.currentTime);
+    old.gain.gain.setTargetAtTime(0,audio.currentTime,fade/4);
+    setTimeout(()=>{old.handle.stop();old.gain.disconnect()},fade*1000+80);
+  }
+  current=null;
+  clearTimeout(timer);
+  streamUI();
+}
+async function enableSound(){
+  if(!audio){
+    audio=new AudioContext();
+    master=audio.createGain();
+    master.gain.value=Number($('volume').value)/100;
+    master.connect(audio.destination);
+  }
+  await audio.resume();
+}
+async function start(){
+  const version=++latest;
+  try{
+    await enableSound();
+    if(version!==latest||recording)return;
+    stop();
+    if(quiet){
+      quiet=false;
+      $('gate').textContent='You chose to start playback. Automatic play remains off.';
+      $('why').textContent='You can return to quiet at any time.';
+      $('result').textContent='Manual preview';
+    }
+    const gain=audio.createGain();
+    gain.gain.value=0;
+    gain.connect(master);
+    const handle=selected.play?selected.play(gain):Music.play(audio,gain,selected.id);
+    gain.gain.linearRampToValueAtTime(1,audio.currentTime+.7);
+    current={gain,handle};
+    lastStart=performance.now();
+    $('rate').hidden=false;
+    $('feedback').textContent='';
+    voted=false;
+    $('rate').querySelectorAll('button').forEach(b=>b.disabled=false);
+    streamUI();
+    timer=setTimeout(()=>stop(1.2),180000);
+  }catch(e){$('error').textContent='Audio could not start. Try pressing play in a current browser.';stop()}
+}
+function toggle(){
+  if(recording)return;
+  if(current){latest++;stop();$('auto').checked=false;}
+  else start();
+}
+$('listenBtn').onclick=toggle;
+$('preview').onclick=toggle;
+$('volume').oninput=()=>{if(master)master.gain.setTargetAtTime(+$('volume').value/100,audio.currentTime,.04)};
+function describe(title,why,gate=''){
+  $('result').textContent=title;
+  $('why').textContent=why;
+  $('gate').textContent=gate;
+}
+function discardResults(){
+  $('options').replaceChildren();
+  $('scores').replaceChildren();
+  $('math').hidden=true;
+  $('math').open=false;
+  $('playerCaption').textContent='Original instrumental';
+  $('rate').hidden=true;
+  $('feedback').textContent='';
+}
+function silence(reason){
+  latest++;
+  if(recording)recording.cancel();
+  quiet=true;
+  $('auto').checked=false;
+  historyLabels=[];
+  previousTurn='';
+  discardResults();
+  stop();
+  describe('Space for quiet',reason,'Only a manual play will restart the music.');
+}
+$('silence').onclick=()=>silence('Playback and automatic starts are off.');
+$('auto').onchange=()=>{
+  if($('auto').checked && quiet){
+    quiet=false;
+    streamUI();
+    describe('Ready for a fresh check-in','You enabled automatic playback again.');
+  }
+};
+$('reset').onclick=()=>{
+  latest++;
+  if(recording)recording.cancel();
+  HTMLFormElement.prototype.reset.call($('checkin'));
+  importVersion++;tracks.splice(Music.tracks.length);$('fileStatus').textContent='';
+  document.querySelector('.library').open=false;
+  historyLabels=[];turn=0;feedback={};quiet=false;previousTurn='';
+  selected=tracks[0];lastStart=-Infinity;
+  stop();discardResults();
+  $('history').textContent='No check-ins yet';
+  $('roomHint').textContent='Optional 3-second level check';
+  $('playerCaption').textContent='Original instrumental';
+  $('error').textContent='';
+  describe('Your listening session','Try an example or write a few words. You can correct the feeling, choose a goal and decide when to play.');
+};
+$('file').onchange=async()=>{
+  const file=$('file').files[0];
+  if(!file || recording)return;
+  const generation=++importVersion;
+  $('fileStatus').textContent='Measuring the recording in this tab…';
+  try{
+    await enableSound();
+    const localTrack=await Library.importFile(file,audio);
+    if(generation!==importVersion)return;
+    latest++;
+    stop();discardResults();delete feedback.local;
+    tracks.splice(Music.tracks.length,1,localTrack);
+    selected=localTrack;
+    streamUI();
+    $('playerCaption').textContent='On this device';
+    $('fileStatus').textContent='Added for this session. Estimated brightness '+Math.round(100*localTrack.warmth)+'%.';
+    describe('Your recording','Press play to preview, or submit a check-in to compare this piece with the six instrumentals.');
+  }catch(e){
+    if(generation===importVersion)$('fileStatus').textContent=e.name==='EncodingError'?'Unsupported audio. Try an MP3 or WAV.':e.message;
+  }
+};
+for(const b of document.querySelectorAll('[data-sample]')){
+  b.onclick=()=>{$('text').value=b.dataset.sample;$('mood').value='';$('text').focus();$('error').textContent=''};
+}
+$('rate').onclick=e=>{
+  const button=e.target.closest('[data-fb]');
+  if(!button || voted)return;
+  voted=true;
+  const vote=Number(button.dataset.fb);
+  feedback[selected.id]=vote;
+  if(vote<0){$('auto').checked=false;stop()}
+  $('feedback').textContent=vote===0?'No preference applied.':vote<0?
+    'Music stopped. This piece will rank lower in this session.':'This piece will get a small boost in this session.';
+  $('rate').querySelectorAll('button').forEach(b=>b.disabled=true);
+};
+function options(d){
+  $('math').hidden=false;
+  for(const candidate of d.ranked){
+    const p=document.createElement('p');
+    const strong=document.createElement('strong');
+    strong.textContent=candidate.track.title+'  '+candidate.score.toFixed(3);
+    p.append(strong,document.createElement('br'),Object.entries(candidate.parts)
+      .filter(([,v])=>v!==0).map(([k,v])=>capitalize(k)+' '+v.toFixed(3)).join(' · '));
+    $('scores').append(p);
+  }
+  for(const {track} of d.ranked){
+    const b=document.createElement('button');
+    b.textContent=track.title;
+    b.classList.toggle('chosen',track.id===selected.id);
+    b.setAttribute('aria-pressed',String(track.id===selected.id));
+    b.onclick=()=>{
+      if(recording)return;
+      latest++;
+      if(selected!==track){
+        stop();selected=track;streamUI();$('rate').hidden=true;$('feedback').textContent='';
+      }
+      for(const other of $('options').children){
+        other.classList.toggle('chosen',other===b);
+        other.setAttribute('aria-pressed',String(other===b));
+      }
+      $('playerCaption').textContent=track===d.ranked[0].track?'Suggested for you':'Your selection';
+      describe(capitalize(d.state)+' cue',d.why+' '+(track===d.ranked[0].track?d.reason:
+        'You chose an alternative. The ranking below shows how it compared.'),current?'Playing.':'Press play when you’re ready.');
+    };
+    $('options').append(b);
+  }
+}
+async function post(url,body,kind='application/json'){
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':kind,'X-Antashri':'1'},body,cache:'no-store'});
+  if(!response.ok) throw Error('offline');
+  return response.json();
+}
+$('checkin').onsubmit=async e=>{
+  e.preventDefault();
+  if(recording)return;
+  const text=$('text').value.trim();
+  const correction=$('mood').value;
+  const goal=$('goal').value,room=$('room').value;
+  const key=(text.toLowerCase()+'|'+correction);
+  const auto=$('auto').checked && !quiet;
+  $('error').textContent='';
+  if(!text && !correction){$('error').textContent='Add a few words or choose a current feeling.';return}
+  const version=++latest;
+  const flags=Policy.intent(text);
+  if(flags.optOut || flags.talking){
+    silence(flags.optOut?'You asked for quiet. The music has stopped.':'This sounds like a time to keep the room quiet.');
+    $('history').textContent='Listening paused';return;
+  }
+  if(auto)enableSound().catch(()=>{});
+  let evidence=Detector.detect(text), semantic={};
+  if(capabilities && text){
+    $('find').disabled=true;
+    $('error').textContent='Checking locally…';
+    try{
+      const data=await post('/api/analyze',JSON.stringify({text,history:historyLabels.slice(-4)}));
+      evidence=data.evidence; semantic=data.semantic;
+      $('error').textContent=data.notice||'';
+    }catch{
+      $('error').textContent='Local model unavailable. Using the browser rules.';
+    }finally{$('find').disabled=false}
+  }
+  if(version!==latest || text!==$('text').value.trim() || correction!==$('mood').value ||
+    goal!==$('goal').value || room!==$('room').value){if($('error').textContent==='Checking locally…')$('error').textContent='';return}
+  const duplicate=key===previousTurn;
+  const d=Policy.decide({text,evidence,semantic,history:historyLabels,goal,room,correction,feedback,
+    auto:auto && $('auto').checked && !duplicate,elapsed:(performance.now()-lastStart)/1000,active:!!current},tracks);
+  if(!duplicate){
+    previousTurn=key;
+    historyLabels.push(d.clear?d.state:'neutral');
+    historyLabels=historyLabels.slice(-5);
+    turn++;
+  }
+  $('history').textContent=turn+' check-in'+(turn===1?'':'s')+' · '+(d.stable && !duplicate?'steady':d.clear?d.state:'unsure');
+  discardResults();
+  if(d.action==='hold'){
+    describe('A little more context?',d.why,d.reason);
+    if(matchMedia('(max-width:820px)').matches)$('decision').scrollIntoView({block:'center'});
+    return;
+  }
+  if(d.action==='quiet')return silence(d.reason);
+  // Keep the current piece playing until the listener explicitly switches.
+  const keepPlaying=Boolean(current);
+  if(!keepPlaying) selected=d.ranked[0].track;
+  streamUI();
+  $('playerCaption').textContent=keepPlaying?'Now playing':'Suggested for you';
+  describe(correction?'You chose '+correction:d.clear?'Possible mood · '+d.state:'Music request',
+    (d.clear?d.why+' ':'')+(keepPlaying?'Suggested next: '+d.ranked[0].track.title+'. ':'')+d.reason,quiet?'Automatic play is off. Press play to leave quiet mode.':
+    d.action==='play'?'Automatic playback started. You can stop at any time.':
+    (auto && duplicate ? 'Repeated input. Add a different check-in or press play.' : d.gate));
+  options(d);
+  if(keepPlaying)$('rate').hidden=false;
+  if(matchMedia('(max-width:820px)').matches)$('art').scrollIntoView({block:'start'});
+  if(d.action==='play')await start();
+};
+if(local){
+  fetch('/api/status',{cache:'no-store'}).then(r=>r.json()).then(data=>{
+    if(!data.antashri)return;
+    capabilities=data;
+    $('dictate').hidden=!data.speech;
+    $('privacy').textContent='Local mode · '+(data.model?'Mistral requested':'English cues')+
+      (data.semantic?' + MiniLM':'')+(data.speech?' + Whisper':'')+
+      '. Speech is sent only to your computer. Review the transcript before submitting.';
+  }).catch(()=>{});
+}
+// Room checks use RMS only. Speech is opt-in and goes to loopback as PCM16.
+async function capture(speech){
+  if(recording){recording.finish();return}
+  const button=speech?$('dictate'):$('listenRoom');
+  const other=speech?$('listenRoom'):$('dictate');
+  const label=button.innerHTML;
+  const version=++latest;
+  stop();
+  $('auto').checked=false;
+  let ctx,stream,processor,source,tick,finished=false;
+  const rows=[];let seconds=speech?15:3;
+  function release(){
+    clearInterval(tick);
+    if(processor){processor.onaudioprocess=null;processor.disconnect()}
+    if(source)source.disconnect();
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    if(ctx && ctx.state!=='closed')ctx.close().catch(()=>{});
+    button.innerHTML=label;button.disabled=false;other.disabled=false;
+    $('find').disabled=false;$('preview').disabled=false;$('listenBtn').disabled=false;
+    recording=null;
+  }
+  async function finish(cancel=false){
+    if(finished)return;
+    finished=true;
+    release();
+    if(cancel||version!==latest){$('error').textContent='';return}
+    if(!rows.length){$('error').textContent='No audio detected. Check microphone access or enter text.';return}
+    if(!speech){
+      const rms=rows.sort((a,b)=>a-b)[Math.floor(rows.length/2)];
+      const db=Math.round(20*Math.log10(Math.max(.00001,rms)));
+      const busy=db>=-35;
+      if($('room').value!=='shared')$('room').value=busy?'busy':'quiet';
+      $('roomHint').textContent=db+' dBFS · '+(busy?'higher':'lower')+' mic level, uncalibrated';
+      $('error').textContent='Microphone off. Adjust the room setting if needed.';
+    }else{
+      const merged=new Float32Array(rows.reduce((n,x)=>n+x.length,0));
+      let offset=0;
+      for(const row of rows){merged.set(row,offset);offset+=row.length}
+      const ratio=ctx.sampleRate/16000;
+      const bytes=new DataView(new ArrayBuffer(2*Math.floor(merged.length/ratio)));
+      for(let i=0;i<bytes.byteLength/2;i++){
+        const a=Math.floor(i*ratio), b=Math.max(a+1,Math.floor((i+1)*ratio));
+        let v=0;for(let j=a;j<b;j++)v+=merged[j]||0;
+        bytes.setInt16(i*2,Math.round(32767*Math.max(-1,Math.min(1,v/(b-a)))),true);
+      }
+      $('error').textContent='Microphone off. Transcribing locally…';
+      try{
+        const {text}=await post('/api/speech',bytes.buffer,'application/octet-stream');
+        if(version!==latest)return;
+        if(text){$('text').value=text.slice(0,600);$('mood').value=''}
+        $('error').textContent=text?'Review your words before submitting.':'No clear speech found. Please try again.';
+      }catch{if(version===latest)$('error').textContent='Could not transcribe. Please type your check-in.'}
+    }
+  }
+  recording={finish:()=>finish(),cancel:()=>finish(true)};
+  other.disabled=true;$('find').disabled=true;$('preview').disabled=true;$('listenBtn').disabled=true;
+  $('error').textContent='Waiting for microphone access…';
+  button.textContent='Cancel';
+  try{
+    ctx=new AudioContext();
+    await ctx.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    if(finished){stream.getTracks().forEach(t=>t.stop());return}
+    source=ctx.createMediaStreamSource(stream);
+    processor=ctx.createScriptProcessor(4096,1,1);
+    processor.onaudioprocess=e=>{
+      const a=e.inputBuffer.getChannelData(0);
+      if(speech){if(rows.length*4096<ctx.sampleRate*15)rows.push(a.slice())}
+      else rows.push(Math.sqrt(a.reduce((n,v)=>n+v*v,0)/a.length));
+    };
+    source.connect(processor);processor.connect(ctx.destination);
+    $('error').textContent=speech?'Speak in English, then press Done.':'Checking room level only. Please stay quiet.';
+    const update=()=>{button.textContent=(speech?'Done':'End')+' · '+seconds+'s'};
+    update();
+    tick=setInterval(()=>{seconds--;if(seconds<=0)finish();else update()},1000);
+  }catch{
+    if(finished)return;
+    finished=true;release();
+    $('error').textContent='Microphone unavailable. Choose the room or type a check-in instead.';
+  }
+}
+$('dictate').onclick=()=>capture(true);
+$('listenRoom').onclick=()=>capture(false);
+document.addEventListener('visibilitychange',()=>{if(document.hidden && recording)recording.cancel()});
+window.addEventListener('pagehide',()=>{if(recording)recording.cancel();stop()});
+streamUI();

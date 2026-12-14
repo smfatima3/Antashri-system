@@ -1,0 +1,20 @@
+# Local-only assets and configuration
+.env*
+*runtime/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.onnx
+*.safetensors
+*.wav
+*.mp3
+*.webm
+*.log
+*.whl
+*.jsonl
+data/
+logs/
+outputs/
+reviews.txt
+.DS_Store
