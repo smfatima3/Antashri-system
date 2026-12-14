@@ -15,6 +15,15 @@ from collections import defaultdict
 # An expression belongs to a single class. Longer matches take precedence.
 # Deliberately omit common nouns like "meeting", "exam", "deadline" and "work".
 _CUES = {
+    "demotivated": (
+        "demotivated|unmotivated|discouraged|uninspired|procrastinating|"
+        "feel dull|feeling dull|feel flat|feeling flat|feel sluggish|feeling sluggish|"
+        "feel bored|feeling bored|low on motivation|no motivation|zero motivation|"
+        "lost my motivation|lost motivation|lack motivation|lacking motivation|"
+        "not motivated|not feeling motivated|don't feel motivated|don't feel like studying|"
+        "can't get started|can't seem to start|can't bring myself to study|"
+        "can't find the motivation|can't motivate myself|struggling to get started"
+    ),
     "happy": (
         "happy|joyful|joy|excited|thrilled|delighted|cheerful|elated|proud|grateful|"
         "over the moon|on cloud nine|best day|feeling great|feel great|love this|"
@@ -122,7 +131,10 @@ class EmotionDetector:
             label = _LOOKUP[" ".join(match[0].lower().split())]
             original = text[match.start():match.end()]
             # Discount earlier context when the listener describes a change.
-            past = bool(_CONTRAST.search(lower, match.end(), match.end() + 200)
+            contrast = _CONTRAST.search(lower, match.end(), match.end() + 200)
+            # "I'm demotivated but want to study" still describes a current feeling.
+            past = bool((contrast and (label != "demotivated" or
+                                      _MATCH.search(source, contrast.end())))
                         or re.search(r"\b(?:was|were|felt|yesterday|earlier)\b", before)
                         or re.search(r"\b(?:yesterday|last week|earlier)\b", after))
             intensity = .82 if _MODIFIER.search(before) else .4 if _MILD.search(before) else .6

@@ -12,6 +12,10 @@ class DetectorTests(unittest.TestCase):
 
     def test_supported_cues(self):
         examples = [
+            ("I'm demotivated, I want to study but still feel dull.", "demotivated"),
+            ("I'm not motivated to start my homework.", "demotivated"),
+            ("I feel discouraged but I need to revise.", "demotivated"),
+            ("I was demotivated, but now I'm excited.", "happy"),
             ("I miss my family back home.", "sad"),
             ("I can't believe they gave the promotion to someone else", "sad"),
             ("I'm exhausted after my shift", "stressed"),
@@ -43,6 +47,7 @@ class DetectorTests(unittest.TestCase):
 
     def test_abstains(self):
         examples = [
+            "I'm not demotivated.", "She is demotivated.", "The book is dull.",
             "", "I'm not sad.", "I'm no longer stressed.", "I don’t feel anxious.",
             "I'm not sad or stressed", "She is sad and lonely.", "My brother is stressed.",
             "Are you feeling sad?", "My colleague said “I am angry.”", "Sam is stressed.",

@@ -6,6 +6,15 @@ let importVersion=0;
 let audio, master, current, selected=tracks[0], historyLabels=[], feedback={}, turn=0;
 let lastStart=-Infinity, quiet=false, latest=0, capabilities=null, recording=null;
 let timer=null, previousTurn='', voted=false;
+const goals={ease:'Wind down',match:'Match my mood',lift:'Lift my mood',motivate:'Get motivated',focus:'Stay focused'};
+const outcomes={
+  motivate:['Ready to get started?','More ready','Less ready'],
+  focus:['How is your focus?','More focused','Less focused'],
+  lift:['How is your mood?','Brighter','Lower'],
+  match:['Does the music fit?','Good fit','Poor fit'],
+  ease:['How do you feel?','More at ease','Less at ease']
+};
+let listeningGoal='ease';
 const local = ['127.0.0.1','localhost'].includes(location.hostname);
 const icon = mode => '<svg aria-hidden="true"><use href="#'+mode+'"/></svg>';
 const capitalize = s => s.slice(0,1).toUpperCase()+s.slice(1);
@@ -71,6 +80,11 @@ async function start(){
     const handle=selected.play?selected.play(gain):Music.play(audio,gain,selected.id);
     gain.gain.linearRampToValueAtTime(1,audio.currentTime+.7);
     current={gain,handle};
+    const [question,positive,negative]=outcomes[listeningGoal];
+    $('rateQuestion').textContent=question;
+    $('rate').querySelector('[data-fb="1"]').textContent=positive;
+    $('rate').querySelector('[data-fb="-1"]').textContent=negative;
+    $('rate').querySelector('[data-fb="0"]').textContent=listeningGoal==='match'?'Unsure':'Same';
     lastStart=performance.now();
     $('rate').hidden=false;
     $('feedback').textContent='';
@@ -94,7 +108,15 @@ function describe(title,why,gate=''){
   $('gate').textContent=gate;
 }
 function discardResults(){
+  listeningGoal='ease';
+  $('explain').hidden=true;
+  $('explain').open=false;
+  $('compare').onchange=null;
+  $('applyGoal').onclick=null;
+  for(const id of ['compare','evidence','winner','difference'])$(id).replaceChildren();
   $('options').replaceChildren();
+  $('youtube').hidden=true;
+  $('ytLinks').replaceChildren();
   $('scores').replaceChildren();
   $('math').hidden=true;
   $('math').open=false;
@@ -171,6 +193,75 @@ $('rate').onclick=e=>{
     'Music stopped. This piece will rank lower in this session.':'This piece will get a small boost in this session.';
   $('rate').querySelectorAll('button').forEach(b=>b.disabled=true);
 };
+function showYoutube(d){
+  const picks=YoutubePicks.suggestions(d);
+  if(!picks.length || quiet)return;
+  $('ytGoal').textContent=d.goal==='motivate' && d.study?'Study motivation':goals[d.goal];
+  for(const pick of picks){
+    const a=document.createElement('a');
+    a.href=pick.url;
+    a.target='_blank';
+    a.rel='noopener noreferrer';
+    const badge=document.createElement('span');
+    badge.className='ytPlay';
+    badge.innerHTML=icon('play');
+    const meta=document.createElement('span');
+    const title=document.createElement('strong');
+    title.textContent=pick.title;
+    const by=document.createElement('small');
+    by.textContent=pick.artist+(pick.instrumental?' · Instrumental':'');
+    meta.append(title,by);
+    a.append(badge,meta);
+    a.insertAdjacentHTML('beforeend',icon('out'));
+    a.setAttribute('aria-label',pick.title+' by '+pick.artist+' on YouTube, opens in a new tab');
+    a.onclick=()=>{
+      latest++;
+      if(recording)recording.cancel();
+      stop();
+      $('auto').checked=false;
+      $('gate').textContent='Local playback is off. Use the YouTube tab to control that song.';
+    };
+    $('ytLinks').append(a);
+  }
+  $('youtube').hidden=false;
+}
+function explain(input,d){
+  // Reuse the original evidence and ratings. A preview never triggers sound,
+  // calls a model, or adds a check-in.
+  const factors={energy:'energy fit',brightness:'brightness fit',setting:'setting fit',
+    context:'text similarity',feedback:'earlier feedback',request:'a requested instrument or title'};
+  const c=Policy.contrast(d);
+  if(!c)return;
+  $('explain').hidden=false;
+  const evidence=d.clear?d.why:'The request gives a goal without a clear mood.';
+  const goalSource=input.goal==='auto'?'Suggested goal':'Your goal';
+  $('evidence').textContent=evidence+' '+goalSource+' · '+goals[d.goal]+'.';
+  $('winner').textContent=c.margin<.000001 ?
+    c.winner+' and '+c.runner+' tied on total score.' :
+    c.winner+' beat '+c.runner+' by '+c.margin.toFixed(3)+' points. Its largest advantage came from '+
+    factors[c.factor]+' (+'+c.advantage.toFixed(3)+').';
+  const compare=$('compare');
+  for(const [id,label] of Object.entries(goals)){
+    if(id!==d.goal)compare.add(new Option(label,id));
+  }
+  compare.value=d.goal==='motivate'?'focus':d.goal==='focus'?'motivate':d.goal==='ease'?'lift':'ease';
+  compare.onchange=()=>{
+    const other=Policy.decide({...input,goal:compare.value,auto:false},tracks);
+    const next=other.ranked[0].track;
+    const change=next.id===d.ranked[0].track.id ? next.title+' would still rank first.' :
+      next.title+' would replace '+c.winner+' as the top local pick.';
+    const energy=x=>Math.round(x.target.energy*100);
+    $('difference').textContent=change+' Target energy on a 0–100 scale would '+
+      (energy(d)===energy(other)?'stay at '+energy(d):'move from '+energy(d)+' to '+energy(other))+'.';
+  };
+  compare.onchange();
+  $('applyGoal').onclick=()=>{
+    if(recording || $('find').disabled)return;
+    $('goal').value=compare.value;
+    $('auto').checked=false;
+    $('checkin').requestSubmit();
+  };
+}
 function options(d){
   $('math').hidden=false;
   for(const candidate of d.ranked){
@@ -240,8 +331,9 @@ $('checkin').onsubmit=async e=>{
   if(version!==latest || text!==$('text').value.trim() || correction!==$('mood').value ||
     goal!==$('goal').value || room!==$('room').value){if($('error').textContent==='Checking locally…')$('error').textContent='';return}
   const duplicate=key===previousTurn;
-  const d=Policy.decide({text,evidence,semantic,history:historyLabels,goal,room,correction,feedback,
-    auto:auto && $('auto').checked && !duplicate,elapsed:(performance.now()-lastStart)/1000,active:!!current},tracks);
+  const input={text,evidence,semantic,history:[...historyLabels],goal,room,correction,feedback:{...feedback},
+    auto:auto && $('auto').checked && !duplicate,elapsed:(performance.now()-lastStart)/1000,active:!!current};
+  const d=Policy.decide(input,tracks);
   if(!duplicate){
     previousTurn=key;
     historyLabels.push(d.clear?d.state:'neutral');
@@ -261,10 +353,15 @@ $('checkin').onsubmit=async e=>{
   if(!keepPlaying) selected=d.ranked[0].track;
   streamUI();
   $('playerCaption').textContent=keepPlaying?'Now playing':'Suggested for you';
-  describe(correction?'You chose '+correction:d.clear?'Possible mood · '+d.state:'Music request',
-    (d.clear?d.why+' ':'')+(keepPlaying?'Suggested next: '+d.ranked[0].track.title+'. ':'')+d.reason,quiet?'Automatic play is off. Press play to leave quiet mode.':
+  const studyBoost=d.goal==='motivate' && d.study;
+  describe(studyBoost?'A boost to start studying':correction?'You chose '+correction:d.clear?'Possible mood · '+d.state:'Music request',
+    (d.clear && !correction?(studyBoost && d.state==='demotivated'?'Getting started sounds difficult. ':d.why+' '):'')+
+    (keepPlaying?'Suggested next: '+d.ranked[0].track.title+'. ':'')+d.reason,quiet?'Automatic play is off. Press play to leave quiet mode.':
     d.action==='play'?'Automatic playback started. You can stop at any time.':
     (auto && duplicate ? 'Repeated input. Add a different check-in or press play.' : d.gate));
+  listeningGoal=d.goal;
+  showYoutube(d);
+  explain(input,d);
   options(d);
   if(keepPlaying)$('rate').hidden=false;
   if(matchMedia('(max-width:820px)').matches)$('art').scrollIntoView({block:'start'});

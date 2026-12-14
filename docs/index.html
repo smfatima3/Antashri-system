@@ -10,12 +10,13 @@
 <meta property="og:image" content="https://smfatima3.github.io/Antashri-system/night.png">
 <link rel="icon" href="mark.svg">
 <link rel="preload" as="image" href="night.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <script defer src="music.js"></script>
 <script defer src="library.js"></script>
-<script defer src="detector.js"></script>
-<script defer src="policy.js"></script>
-<script defer src="app.js"></script>
+<script defer src="detector.js?v=2"></script>
+<script defer src="policy.js?v=2"></script>
+<script defer src="youtube.js?v=2"></script>
+<script defer src="app.js?v=2"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -59,15 +60,16 @@
           <textarea id="text" rows="3" maxlength="600" placeholder="It’s been a long day and my mind is racing…"></textarea>
           <div class="chips" aria-label="Example check-ins">
             <button type="button" data-sample="I'm overwhelmed. My mind is racing.">Overwhelmed</button>
+            <button type="button" data-sample="I want to study but I’m feeling dull and unmotivated.">Study motivation</button>
             <button type="button" data-sample="I miss my family back home.">Homesick</button>
             <button type="button" data-sample="I just got promoted! I'm so excited.">Celebrating</button>
             <button type="button" data-sample="I need some quiet. No music, please.">Need quiet</button>
           </div>
           <div class="fields">
-            <label>Listening goal<select id="goal"><option value="ease">Wind down</option><option value="lift">Lift my mood</option><option value="match">Match my mood</option><option value="focus">Stay focused</option></select></label>
+            <label>Listening goal<select id="goal"><option value="auto">Suggest a goal</option><option value="motivate">Get motivated</option><option value="ease">Wind down</option><option value="lift">Lift my mood</option><option value="match">Match my mood</option><option value="focus">Stay focused</option></select></label>
             <label>Surroundings<select id="room"><option value="quiet">Quiet space</option><option value="busy">Noisy space</option><option value="shared">Shared space</option></select></label>
           </div>
-          <div class="row secondary"><label for="mood">Current feeling</label><select id="mood"><option value="">Infer from text</option><option>stressed</option><option>sad</option><option>calm</option><option>happy</option><option>energetic</option><option>angry</option><option>romantic</option><option>neutral</option></select></div>
+          <div class="row secondary"><label for="mood">Current feeling</label><select id="mood"><option value="">Infer from text</option><option>demotivated</option><option>stressed</option><option>sad</option><option>calm</option><option>happy</option><option>energetic</option><option>angry</option><option>romantic</option><option>neutral</option></select></div>
           <div class="row secondary"><span id="roomHint">Optional 3-second level check</span><button type="button" id="listenRoom"><svg><use href="#mic"/></svg> Check room</button></div>
           <details class="library"><summary>Try a track from your device</summary>
             <p>Choose one song under 16 MB. The browser estimates pulse, energy and brightness from its audio. You can play it manually. Reset clears it.</p>
@@ -89,9 +91,23 @@
               <h3 id="result">Your listening session</h3>
               <p id="why">Try an example or write a few words. You can correct the feeling, choose a goal and decide when to play.</p><p id="gate"></p>
             </div>
-            <details id="math" hidden><summary>See the ranking</summary><div id="scores"></div><p>Each column adds to the score. These are design weights, not probabilities.</p></details>
+            <aside class="youtube" id="youtube" aria-labelledby="ytHeading" hidden>
+              <div class="row"><h4 id="ytHeading">Listen on YouTube</h4><span id="ytGoal"></span></div>
+              <div id="ytLinks"></div>
+              <p>Handpicked links open in a new tab. Your check-in stays here.</p>
+            </aside>
+            <details id="explain" hidden>
+              <summary>Why this track? Compare goals</summary>
+              <p id="evidence"></p>
+              <p id="winner"></p>
+              <label for="compare">What if I wanted to…</label>
+              <select id="compare"></select>
+              <p id="difference" aria-live="polite"></p>
+              <button type="button" class="clean" id="applyGoal">Use this goal <svg><use href="#arrow"/></svg></button>
+            </details>
+            <details id="math" hidden><summary>See the local track ranking</summary><div id="scores"></div><p>Each component adds to the score. These are design weights, not probabilities.</p></details>
             <div id="options" class="chips"></div>
-            <div class="row rate" id="rate" hidden><span>How do you feel?</span><div class="chips"><button data-fb="1">More at ease</button><button data-fb="0">Same</button><button data-fb="-1">Less at ease</button></div></div>
+            <div class="row rate" id="rate" hidden><span id="rateQuestion">How do you feel?</span><div class="chips"><button data-fb="1">More at ease</button><button data-fb="0">Same</button><button data-fb="-1">Less at ease</button></div></div>
             <p id="feedback" role="status"></p>
             <div class="row foot"><span id="history">No check-ins yet</span><button id="silence">Stop &amp; stay quiet</button></div>
           </div>
@@ -105,7 +121,7 @@
     <div class="steps">
       <article><span>01</span><h3>Read the cues</h3><p>Words like “I miss home” suggest a feeling. You can change that reading. The browser uses English phrase rules. The local app can add Whisper dictation and a language model.</p></article>
       <article><span>02</span><h3>Consider the room</h3><p>Choose your surroundings or sample the microphone level for three seconds. A shared space requires manual play. A request for quiet stops the music.</p></article>
-      <article><span>03</span><h3>Choose a response</h3><p>Six original pieces are ranked by energy, brightness, setting and feedback. Add a song from your own device to compare its sound. You can inspect the scores or stay quiet. Automatic play is off by default.</p></article>
+      <article><span>03</span><h3>Choose a response</h3><p>Low motivation before studying can call for an upbeat start. Try a local instrumental, open a song on YouTube or choose silence. YouTube links only open when you select them.</p></article>
     </div>
     <a class="textlink" href="https://github.com/smfatima3/Antashri-system#run-locally">Run the local version <svg><use href="#out"/></svg></a>
   </div></section>
@@ -115,12 +131,20 @@
     <a class="citation" href="https://openreview.net/pdf?id=82CXDxaUp1" target="_blank" rel="noopener"><span class="caption">LLM4MA Workshop at ISMIR 2025</span><strong>LLM-Enhanced Contextual Music Triggering with Explainable AI <svg><use href="#out"/></svg></strong><span>Maryam Fatima</span></a></div>
   </div></section>
   <section id="future"><div class="wrap split">
-    <div><div class="eyebrow"><span class="line"></span> Future work</div><h2>What’s <em>next?</em></h2></div>
+    <div><div class="eyebrow"><span class="line"></span> Future work</div><h2>Explainable AI<br>and the science of<br><em>music and emotion</em></h2>
+      <p class="thesis">Why did ANTASHri suggest this song? And why might the same song energize one listener and distract another?</p>
+      <p class="thesis">We plan to study those questions separately. A score can explain a recommendation. Only the listener can tell us how it felt.</p>
+      <a class="textlink" href="#listen">Compare listening goals <svg><use href="#arrow"/></svg></a>
+    </div>
     <div class="list">
-      <article><h3>Measure listener comfort</h3><p>Compare mood matching, gentler music, listener choice and silence in a consented study. Ask about ease before and after listening, and record unwanted interruptions.</p></article>
-      <article><h3>Understand more surroundings</h3><p>Test how room noise, speech rhythm, pauses and changes in tone affect timing. Evaluate across languages, accents and everyday settings.</p></article>
-      <article><h3>Learn from the music itself</h3><p>Go beyond the demo’s simple audio measurements. Test richer representations of tempo, timbre and dynamics in licensed recordings against descriptions and listener preferences.</p></article>
-      <article><h3>Make decisions easier to test</h3><p>Compare rules, embeddings and language models on held-out conversations. Test how often explanations reflect the real ranking and when the system should abstain.</p></article>
+      <article><h3>Can listeners check the explanation?</h3><p>We’ll change one cue at a time, such as the listening goal or the room setting. Does the ranking change as the explanation predicts? Can listeners spot and correct a mistaken assumption?</p>
+        <a href="https://arxiv.org/abs/2108.10539">Tan et al. on counterfactual explanations ↗</a></article>
+      <article><h3>Which sounds change how we feel?</h3><p>We’ll vary the tempo and rhythmic emphasis of the same melody while keeping volume comparable. Listeners will rate how pleasant and how energizing it feels. We’ll also ask whether they felt drawn to move with the beat.</p>
+        <a href="https://pubmed.ncbi.nlm.nih.gov/28069444/">Trost et al. on rhythm and emotion ↗</a></article>
+      <article><h3>When can a sad song bring comfort?</h3><p>We’ll ask what emotion the music expresses and what the listener actually feels. Comparing familiar and unfamiliar pieces can help us explore how personal memories and surroundings shape that difference.</p>
+        <a href="https://pubmed.ncbi.nlm.nih.gov/24381565/">Schubert on expressed and felt emotion ↗</a></article>
+      <article><h3>Is starting different from staying focused?</h3><p>In a study with consenting listeners, we’ll compare a motivational song followed by instrumental music, the song alone, instrumentals alone and silence. We’ll measure time to begin, reading comprehension and changes in motivation separately.</p>
+        <a href="https://pubmed.ncbi.nlm.nih.gov/37152835/">Souza and Barbosa on lyrics and attention ↗</a></article>
     </div>
   </div></section>
 </main>
